@@ -20,6 +20,36 @@ export type DailyJobPresetResult = {
   note?: string;
 };
 
+/** 신규 알림 관심조건으로 새로 등록된 물건 한 건. */
+export type DailyNewItem = {
+  usage?: string;
+  auctionNo?: string;
+  court?: string;
+  address?: string;
+  bidDate?: string;
+  appraisedValue?: number;
+  minPrice?: number;
+  link?: string;
+};
+
+const won = (n?: number) => (n ? `${Math.round(n / 10000).toLocaleString("ko-KR")}만원` : "-");
+
+/** 신규 알림을 켠 관심조건에서 새 물건이 나왔을 때 보내는 알림. */
+export function buildPresetNewItemsMessage(label: string, items: DailyNewItem[]): string {
+  const lines = [`🆕 신규 물건 ${items.length}건 — ${label}`];
+  for (const it of items.slice(0, 10)) {
+    lines.push(
+      "",
+      `${it.usage ? `[${it.usage}] ` : ""}${it.court ? `${it.court} ` : ""}${it.auctionNo ?? ""}`.trim(),
+      it.address ?? "",
+      `감정가 ${won(it.appraisedValue)} · 최저가 ${won(it.minPrice)}${it.bidDate ? ` · 입찰 ${it.bidDate}` : ""}`,
+      it.link ?? "",
+    );
+  }
+  if (items.length > 10) lines.push("", `…외 ${items.length - 10}건`);
+  return lines.filter((l, i) => l !== "" || i > 0).join("\n").slice(0, 3800);
+}
+
 const kstFormat = (d: Date, opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", ...opts }).format(d);
 const hm = (d: Date) => kstFormat(d, { hour: "2-digit", minute: "2-digit", hour12: false });
 const md = (d: Date) => kstFormat(d, { month: "numeric", day: "numeric" });

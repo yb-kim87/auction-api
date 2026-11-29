@@ -32,7 +32,7 @@ import {
   checkAlgorithmMatch,
   CrawlerTelegramService,
 } from "./crawler-algorithm.service";
-import { buildDailyJobReport, buildDailyJobSkipMessage, type DailyJobPresetResult } from "./crawler-daily-report";
+import { buildDailyJobReport, buildDailyJobSkipMessage, buildPresetNewItemsMessage, type DailyJobPresetResult, type DailyNewItem } from "./crawler-daily-report";
 import { mapCrawledItem } from "./crawler-item.mapper";
 import { filterCollectedUrls } from "./crawler-url.util";
 import { randomUUID } from "crypto";
@@ -1872,6 +1872,17 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
     if (!options.mirror) {
       if (result.created) {
         this.localStatus.created += 1;
+        // 매일 작업에서 "신규 알림" 대상 관심조건을 처리 중이면 신규 물건을 모아둔다.
+        this.presetNewItems?.push({
+          usage: dto.usage,
+          auctionNo: dto.auctionNo,
+          court: dto.court,
+          address: dto.address,
+          bidDate: dto.bidDate,
+          appraisedValue: dto.appraisedValue,
+          minPrice: dto.minPrice,
+          link: dto.link,
+        });
       } else {
         this.localStatus.updated += 1;
       }
@@ -2116,6 +2127,21 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
     return false;
   }
 
+  /** 매일 작업 중 "신규 알림" 관심조건을 처리하는 동안만 배열이 채워진다(아니면 null). */
+  private presetNewItems: DailyNewItem[] | null = null;
+
+  /** 신규 알림 관심조건의 조회가 끝났을 때, 새로 등록된 물건을 텔레그램으로 알린다. */
+  private notifyPresetNewItems(label: string) {
+    const items = this.presetNewItems ?? [];
+    this.presetNewItems = null;
+    if (items.length === 0) return;
+    try {
+      this.notifyDailyJob(buildPresetNewItemsMessage(label, items));
+    } catch (e) {
+      this.logger.warn(`신규 물건 텔레그램 알림 생성 실패: ${e}`);
+    }
+  }
+
   /** 매일 작업 알림(텔레그램, 기존 코치픽 알림 채널 TELEGRAM_CHAT_ID) — 전송 실패가 작업을 막지 않는다. */
   private notifyDailyJob(text: string) {
     void this.telegramService.send(text).catch(() => undefined);
@@ -2250,6 +2276,9 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
         // 처리 중 남는 진행 로그(수집 시작, 로그인 확인, 완료/실패 등)에는
         // 이름을 반복하지 않고 내용만 표시해 로그가 장황해지지 않게 한다.
         this.appendLog("info", `[관심조건] ${presetLabel}`);
+        // "신규 알림"을 켠 관심조건이면 이 조건으로 새로 등록되는 물건을 모은다.
+        this.presetNewItems =
+          preset !== TODAY_BID_DATE_PRESET_ID && (schedule.alertPresets ?? []).includes(preset) ? [] : null;
 
         if (preset === TODAY_BID_DATE_PRESET_ID) {
           try {
@@ -2346,7 +2375,9 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
             presetResults.push({ label: presetLabel, collected: 0, created: 0, updated: 0, note: "수집된 URL 없음" });
           }
           this.appendLog("info", `[매일작업] ${runDateLabel} 완료`);
+          this.notifyPresetNewItems(presetLabel);
         } catch (error) {
+          this.presetNewItems = null;
           const message = error instanceof Error ? error.message : "알 수 없는 오류";
           this.appendLog("error", `[매일작업] 실패: ${message}`);
           presetResults.push({ label: presetLabel, created: 0, updated: 0, error: message });

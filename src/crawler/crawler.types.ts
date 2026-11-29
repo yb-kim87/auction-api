@@ -113,6 +113,8 @@ export type CrawlerScheduleConfig = {
   /** 매일 작업을 실행하지 않을 요일 목록. 0=일 1=월 2=화 3=수 4=목 5=금 6=토(KST 기준).
    * 비어 있으면(미지정 포함) 매일 실행된다(기존 동작 그대로 유지). */
   excludeWeekdays?: number[];
+  /** 신규 물건이 나오면 텔레그램으로 물건 목록을 보낼 관심조건 이름(presets의 부분집합). */
+  alertPresets?: string[];
 };
 
 export type CrawlerCredentialsConfig = {
