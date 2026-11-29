@@ -35,6 +35,8 @@ export type CrawlerSearchConfig = {
   regionAdrPlural?: string;
   /** 세부주소/건물명 검색어(자유 텍스트, 탱크옥션 adrsEtc). */
   addressKeyword?: string;
+  /** 세부주소 검색 유형(탱크옥션 adrsEtcType): "0" 선택(전체), "1" 건물명, "2" 지번. */
+  addressKeywordType?: string;
   /** 최저가 하한(원 단위 문자열, 탱크옥션 minbAmtBgn). */
   minPriceMin?: string;
   /** 최저가 상한(원 단위 문자열, 탱크옥션 minbAmtEnd). */

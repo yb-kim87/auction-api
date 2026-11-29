@@ -335,6 +335,7 @@ def build_query_from_search_config(config: dict) -> tuple[str, dict]:
         params["apslAmtBgn"] = _amount_to_won(config.get("appraisalMin", "")) or "0"
         params["apslAmtEnd"] = _amount_to_won(config.get("appraisalMax", "")) or "0"
         params["adrsEtc"] = config.get("addressKeyword") or ""
+        params["adrsEtcType"] = config.get("addressKeywordType") or "0"
         params["minbAmtBgn"] = config.get("minPriceMin") or "0"
         params["minbAmtEnd"] = config.get("minPriceMax") or "0"
         params["siCd"] = config.get("regionSiCd") or "0"
@@ -358,6 +359,7 @@ def build_query_from_search_config(config: dict) -> tuple[str, dict]:
     params["apslAmtBgn"] = _amount_to_won(config.get("appraisalMin", "")) or "0"
     params["apslAmtEnd"] = _amount_to_won(config.get("appraisalMax", "")) or "0"
     params["adrsEtc"] = config.get("addressKeyword") or ""
+    params["adrsEtcType"] = config.get("addressKeywordType") or "0"
     params["minbAmtBgn"] = config.get("minPriceMin") or "0"
     params["minbAmtEnd"] = config.get("minPriceMax") or "0"
     params["minbPctBgn"] = config.get("minPricePctMin") or "0"
@@ -567,6 +569,8 @@ def parse_favorite_search_param(param_json: dict) -> dict:
         config["regionAdrPlural"] = str(param_json["adrPlural"])
     if param_json.get("adrsEtc"):
         config["addressKeyword"] = str(param_json["adrsEtc"])
+    if param_json.get("adrsEtcType"):
+        config["addressKeywordType"] = str(param_json["adrsEtcType"])
     if param_json.get("bgnDt"):
         config["bidDateFrom"] = str(param_json["bgnDt"])
     if param_json.get("endDt"):
