@@ -21,10 +21,31 @@ import {
   type RoomDeductionTarget,
 } from "./investment-math.util";
 import { estimateDefaultProfit } from "./profit-calculator.util";
+import { extractRightsAnalysisFacts } from "../ai/rights-analysis-context.util";
 import { getRoomDeductionWon } from "./room-deduction.util";
 import { sumRecentYearsTradingCount } from "../auctions/trading-count.util";
 
 const PRICE_MERIT_TAG = "가격메리트검토";
+
+/** 임차현황표 텍스트를 임차인 한 명씩(빈 줄 기준 블록) 나눠, 키워드를 가진 임차인 중 대항력이 있는 사람이 있는지 본다.
+ * 대항력은 화면(TenantStatusPanel.computeOpposability)과 같은 기준 — 전입일이 말소기준일(등기 원문의 '(말소기준등기)')보다
+ * 빠르면 있음. 날짜를 비교할 수 없을 때만 표에 적힌 "대항력 있음/여지 있음" 문구로 대신한다. */
+function hasOpposableTenantWithKeyword(
+  tableText: string,
+  buildingRegistry: string | null | undefined,
+  keywords: string[],
+): boolean {
+  const baseline = extractRightsAnalysisFacts({ buildingRegistry }).baselineCandidate?.date ?? "";
+  const kws = keywords.map((k) => k.toLowerCase());
+  return tableText.split(/\n\s*\n/).some((block) => {
+    if (!block.includes("임차인:")) return false;
+    const lower = block.toLowerCase();
+    if (!kws.some((k) => lower.includes(k))) return false;
+    const moveIn = block.match(/전입:(\d{4}-\d{2}-\d{2})/)?.[1] ?? "";
+    if (/^\d{4}-\d{2}-\d{2}$/.test(baseline) && moveIn) return moveIn < baseline;
+    return /대항력\s*[:：]?\s*있음|대항력\s*여지\s*있음/.test(block);
+  });
+}
 
 export interface RecommendationCriteria {
   investableWon: number;
@@ -60,6 +81,8 @@ export interface RecommendationFilters {
   rightsKeywords?: string[];
   /** 키워드를 찾는 범위: table = 임차현황표([기타사항] 메모 앞까지, 기본값), memo = [기타사항] 메모만, all = 글 전체(메모 + 등기 권리내역 포함). */
   rightsScope?: "table" | "memo" | "all";
+  /** true면 키워드를 가진 임차인 중 대항력(전입일 < 말소기준일)이 있는 사람이 있는 물건만. */
+  rightsOpposableOnly?: boolean;
 }
 
 @Injectable()
@@ -353,6 +376,10 @@ export class RecommendationEngineService {
             scope === "table" ? tableText : scope === "memo" ? memoText : `${tenantText}\n${row.item.buildingRegistry ?? ""}`
           ).toLowerCase();
           if (!filters.rightsKeywords.some((k) => rightsText.includes(k.toLowerCase()))) return false;
+          // "대항력 있는 임차인만": 같은 임차인 한 명이 키워드를 갖고 있고 대항력도 있어야 한다.
+          if (filters.rightsOpposableOnly && !hasOpposableTenantWithKeyword(tableText, row.item.buildingRegistry, filters.rightsKeywords)) {
+            return false;
+          }
         }
         if (filters?.tradingYears != null && filters?.tradingMinCount != null) {
           const sum = sumRecentYearsTradingCount(row.item.tradingCount, filters.tradingYears);

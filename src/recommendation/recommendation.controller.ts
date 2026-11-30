@@ -45,6 +45,7 @@ export class RecommendationController {
     @Query("tradingMinCount") tradingMinCount?: string,
     @Query("rightsKeyword") rightsKeyword?: string,
     @Query("rightsScope") rightsScope?: string,
+    @Query("rightsOpposable") rightsOpposable?: string,
   ) {
     const ctx = getAuthContext(headers);
     requireSearchAccess(ctx);
@@ -74,6 +75,7 @@ export class RecommendationController {
         tradingMinCount: tradingMinCount ? Number(tradingMinCount) || undefined : undefined,
         rightsKeywords: canFilterRights ? parseMultiValue(rightsKeyword) : undefined,
         rightsScope: rightsScope === "all" || rightsScope === "memo" ? rightsScope : "table",
+        rightsOpposableOnly: canFilterRights && rightsOpposable === "true" ? true : undefined,
       },
     });
 
