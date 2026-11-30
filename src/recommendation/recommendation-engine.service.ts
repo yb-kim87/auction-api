@@ -342,7 +342,9 @@ export class RecommendationEngineService {
         }
         if (filters?.rightsKeywords && filters.rightsKeywords.length > 0) {
           // 임차인 정보는 "임차현황표 + [기타사항] 메모"로 이어져 있다 — 기본(table)은 메모 앞까지만 본다.
-          const tenantText = row.item.tenantDetail ?? "";
+          // 탱크옥션 원문엔 보증금 미상이 "보:이상"/"보:불상"으로 저장된 물건이 있고, 화면(tenant-status.ts
+          // normalizeRow)은 이를 "보:미상"으로 바꿔 보여준다 — 검색도 화면과 같은 기준이 되도록 똑같이 맞춘다.
+          const tenantText = (row.item.tenantDetail ?? "").replace(/보:(?:이상|불상)(?=\s|$)/g, "보:미상");
           const memoAt = tenantText.indexOf("[기타사항]");
           const scope = filters.rightsScope ?? "table";
           const tableText = memoAt < 0 ? tenantText : tenantText.slice(0, memoAt);

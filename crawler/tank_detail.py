@@ -991,7 +991,9 @@ def _format_lease_money_from_item(item: dict) -> str:
     t_money = item.get("tMoney")
     c_dpst = item.get("cDpst")
     parts: list[str] = []
-    code_map = {1: "없", 2: "불명", 3: "이상"}
+    # 탱크옥션 화면은 보증금 코드 3을 "미상"으로 표시한다(2026-11-30 2023타경14232 실측).
+    # 예전엔 "이상"으로 잘못 저장해 "미상" 키워드 필터가 걸리지 않았다.
+    code_map = {1: "없", 2: "불명", 3: "미상"}
     if dpst is not None and str(dpst).strip() not in ("", "0"):
         try:
             dpst_num = float(str(dpst).replace(",", ""))
