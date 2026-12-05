@@ -28,3 +28,15 @@ export function opposableDeposit(tenantDetail: string | null | undefined, buildi
   if (!found) return null;
   return { amount: [...known.values()].reduce((n, v) => n + v, 0), unknown };
 }
+
+/** 대항력 없는(전입일이 말소기준일 이후, 기준일을 모르면 "대항력: 없음") 임차인 중 보증금이 "미상"인 사람이 있는지. 낙찰자 인수 대상은 아니다. */
+export function hasJuniorUnknownDeposit(tenantDetail: string | null | undefined, buildingRegistry: string | null | undefined): boolean {
+  const baseline = extractRightsAnalysisFacts({ buildingRegistry: buildingRegistry ?? "" }).baselineCandidate?.date ?? "";
+  return (tenantDetail ?? "").split(/\n\s*\n/).some((block) => {
+    if (!block.includes("임차인:") || !/보증금\/차임:\s*보:\s*미상/.test(block)) return false;
+    const moveIn = block.match(/전입:(\d{4}-\d{2}-\d{2})/)?.[1] ?? "";
+    return /^\d{4}-\d{2}-\d{2}$/.test(baseline) && moveIn && !moveIn.startsWith("0000")
+      ? moveIn >= baseline
+      : /대항력\s*[:：]?\s*없음/.test(block);
+  });
+}

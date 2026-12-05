@@ -1,4 +1,4 @@
-import { opposableDeposit } from "./opposable-deposit.util";
+import { hasJuniorUnknownDeposit, opposableDeposit } from "./opposable-deposit.util";
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { In, IsNull, Like, Not, Repository } from "typeorm";
@@ -225,11 +225,12 @@ export class RedevelopmentService {
       select: ["id", "tenantDetail", "buildingRegistry"],
     });
     const depositById = new Map(tenantRows.map((r) => [r.id, opposableDeposit(r.tenantDetail, r.buildingRegistry)]));
+    const juniorUnknownIds = new Set(tenantRows.filter((r) => hasJuniorUnknownDeposit(r.tenantDetail, r.buildingRegistry)).map((r) => r.id));
 
     const auctionsWithZones = auctions.map((a) => {
       const point = { lat: a.latitude as number, lng: a.longitude as number };
       const zoneIds = zones.filter((z) => isPointInPolygon(point, z.polygon)).map((z) => z.id);
-      return { ...a, zoneIds, opposableDeposit: depositById.get(a.id) ?? null, isClosedCase: isClosedCaseState(a.caseState) || /^낙찰/.test((a.caseState ?? "").trim()) };
+      return { ...a, zoneIds, opposableDeposit: depositById.get(a.id) ?? null, juniorUnknown: juniorUnknownIds.has(a.id), isClosedCase: isClosedCaseState(a.caseState) || /^낙찰/.test((a.caseState ?? "").trim()) };
     });
 
     return { zones, auctions: auctionsWithZones };
