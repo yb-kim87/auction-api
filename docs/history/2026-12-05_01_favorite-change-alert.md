@@ -19,3 +19,4 @@
 - `redevelopment/opposable-deposit.util.ts`: 대항력·인수조건변경 표시 물건만 임차현황을 읽어, 전입일이 말소기준일보다 빠른 임차인의 보증금 합계(미상 여부)를 `getMapData`의 `opposableDeposit`으로 내려준다.
 - 프론트 `lib/auction-opposable.ts`: 대항력 임차인(주황) / 대항력+HUG 확인(노랑, 다른 임차인 가능) / HUG·HF 조건변경(초록) 뱃지.
 - 취하·변경 상태는 목록·지도·경매 상세에서 구분 표시(`lib/auction-off-state.ts`).
+- 재개발 지도 "미상" 필터: 대항력 있는 임차인의 보증금이 미상인 물건만(전체·진행·낙찰과 함께 적용). 특수조건 표시가 없어도 임차현황에 "보:미상"이 있으면 계산.

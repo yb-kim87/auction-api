@@ -1,7 +1,7 @@
 import { opposableDeposit } from "./opposable-deposit.util";
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
-import { In, IsNull, Not, Repository } from "typeorm";
+import { In, IsNull, Like, Not, Repository } from "typeorm";
 import { Auction } from "../auctions/auction.entity";
 import { isClosedCaseState } from "../auctions/crawl-item-validation.util";
 import { RedevelopmentPoint, RedevelopmentZone } from "./entities/redevelopment-zone.entity";
@@ -216,9 +216,14 @@ export class RedevelopmentService {
 
     // 대항력·인수조건변경 표시가 있는 물건만 임차현황을 추가로 읽어 보증금을 계산한다(전체를 읽으면 지도 데이터 조회가 무거워진다).
     const opposableIds = auctions.filter((a) => /대항력\s*있는\s*임차인|임차권\s*인수조건\s*변경/.test(a.specialNote ?? "")).map((a) => a.id);
-    const tenantRows = opposableIds.length
-      ? await this.auctionRepo.find({ where: { id: In(opposableIds) }, select: ["id", "tenantDetail", "buildingRegistry"] })
-      : [];
+    // 특수조건 표시가 없어도 임차현황에 보증금 "미상"이 있으면 읽는다(지도의 "미상" 필터용).
+    const tenantRows = await this.auctionRepo.find({
+      where: [
+        { id: In(opposableIds) },
+        { latitude: Not(IsNull()), longitude: Not(IsNull()), nearZone: true, tenantDetail: Like("%보:미상%") },
+      ],
+      select: ["id", "tenantDetail", "buildingRegistry"],
+    });
     const depositById = new Map(tenantRows.map((r) => [r.id, opposableDeposit(r.tenantDetail, r.buildingRegistry)]));
 
     const auctionsWithZones = auctions.map((a) => {
