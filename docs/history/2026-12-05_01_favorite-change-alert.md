@@ -25,3 +25,4 @@
 - 경매물건 공시가 누락 수정(2026-12-05): 공시가 매칭 지번을 좌표 역변환이 아니라 주소의 지번에서 먼저 읽는다(`address-jibun.util.ts`, `auctionPriceKey`). 2026타경5161: 주소 889-32(404호 1억 7,000만원 있음)인데 카카오 coord2address가 889-3을 반환해 비어 있었다.
 - 2026타경5161 임차현황 불일치(2026-12-05): 수집(11/27) 후 탱크 상세가 갱신(mdtm 12/01)돼 임차인 3줄이 됐는데 재수집이 없었다. 해당 1건만 재수집해 import-item으로 반영. 화면(`TenantStatusPanel`)은 승계 임차권 중복 합산을 제거하고 원본 "인수조건변경"을 함께 표시하도록 수정.
 - 관심물건·최근물건 바로가기(2026-12-05, 프론트 effdc92): `AppHeader`에 `HeaderQuickLinks` 추가(`/favorites?tab=favorites|recent`). 관심물건 탭은 입찰일순(날짜별 D-day 묶음, 낙찰·취하·변경·지난 기일은 접기)이 기본, 카테고리순 선택 가능. 최근물건은 `AuctionDetailModal`에서 연 물건을 브라우저 localStorage에 40건 저장. 추천 API 50건 제한에서 빠지는 관심물건은 by-ids로 보충.
+- 내 물건 화면 보강(2026-12-05, 프론트 b50cef2·b811d83·후속): 상단 바로가기를 오른쪽 위 작은 링크로, 관심물건·최근물건에 카드/리스트 선택(`FavoriteListTable`, localStorage 유지), 입찰 달력은 `/favorites?tab=calendar` 탭(`BidCalendar`)으로 통합하고 `/favorites/calendar`는 리다이렉트.
