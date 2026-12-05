@@ -27,3 +27,4 @@
 - 관심물건·최근물건 바로가기(2026-12-05, 프론트 effdc92): `AppHeader`에 `HeaderQuickLinks` 추가(`/favorites?tab=favorites|recent`). 관심물건 탭은 입찰일순(날짜별 D-day 묶음, 낙찰·취하·변경·지난 기일은 접기)이 기본, 카테고리순 선택 가능. 최근물건은 `AuctionDetailModal`에서 연 물건을 브라우저 localStorage에 40건 저장. 추천 API 50건 제한에서 빠지는 관심물건은 by-ids로 보충.
 - 내 물건 화면 보강(2026-12-05, 프론트 b50cef2·b811d83·후속): 상단 바로가기를 오른쪽 위 작은 링크로, 관심물건·최근물건에 카드/리스트 선택(`FavoriteListTable`, localStorage 유지), 입찰 달력은 `/favorites?tab=calendar` 탭(`BidCalendar`)으로 통합하고 `/favorites/calendar`는 리다이렉트.
 - 재개발 조사 탭 확대(2026-12-05): `useRedevelopmentTab`으로 내 물건·추천·전체 검색 상세창에도 관리자+nearZone 물건이면 "재개발 조사" 탭 표시(기존에는 관리자 재개발물건 화면에서만).
+- 내 물건 예상 매도가·안전마진(2026-12-05): `POST /redevelopment-research/auctions/expected-sale-batch`(관리자, 저장 자료만 사용)가 구역 안 물건의 공시가·예상 구역갭(`zone-gap.util.ts`, 조사표 계산 이식)을 내려준다. 예상 매도가 = 공시가×전세가율 + 구역갭, 안전마진 = 예상 매도가 − 최저가(낙찰 건은 판단 제외). 설정 마진(만원, localStorage)에 못 미치면 "마진 부족" 표시. 예: 2026타경4340 → 36,067만.

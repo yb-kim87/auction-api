@@ -4,6 +4,7 @@ import { In, Repository } from "typeorm";
 import { Auction } from "../auctions/auction.entity";
 import { HousingOfficialPrice } from "../housing-price/entities/housing-official-price.entity";
 import { parcelFromAddress } from "./address-jibun.util";
+import { analyzeZoneGap } from "./zone-gap.util";
 import { MolitTradeClientService, MolitTradeItem } from "../resale-match/molit-trade-client.service";
 import { RedevelopmentZone } from "../redevelopment/entities/redevelopment-zone.entity";
 import { RedevelopmentNaverListing } from "./entities/redevelopment-naver-listing.entity";
@@ -1347,6 +1348,31 @@ export class RedevelopmentResearchService {
         ho: p.ho,
         officialPrice: this.estimate(key ? prices.get(key) : undefined, p.area, p.floor, p.ho),
       };
+    });
+  }
+
+  /** "내 물건" 목록용 예상 매도가 재료 — 구역 안(오차 30m) 경매물건의 공시가와 그 구역의 예상 구역갭.
+   * 조사표의 경매 줄과 같은 계산(추정 전세가 + 구역갭)이며, 저장돼 있는 호가·실거래만 쓴다(네이버·국토부 호출 없음).
+   * 구역 밖이거나 좌표가 없는 물건은 결과에서 뺀다. */
+  async getExpectedSaleBatch(auctionIds: string[], ratePct: number) {
+    const rate = ratePct / 100;
+    const auctions = await this.auctionRepo.find({ where: { id: In(auctionIds) } });
+    const inZone: Array<{ id: string; zoneId: string; zoneName: string }> = [];
+    for (const a of auctions) {
+      if (a.latitude == null || a.longitude == null) continue;
+      const near = await this.zonesNear(a.latitude, a.longitude, a.district || null, DEFAULT_CALL_TOLERANCE_M);
+      if (near.length) inZone.push({ id: a.id, zoneId: near[0].zone.id, zoneName: near[0].zone.name });
+    }
+    if (!inZone.length) return [];
+    const gaps = new Map<string, ReturnType<typeof analyzeZoneGap>>();
+    for (const zoneId of new Set(inZone.map((x) => x.zoneId))) {
+      const results = await this.getZoneResults(zoneId, DEFAULT_CALL_TOLERANCE_M);
+      gaps.set(zoneId, analyzeZoneGap(results.listings, results.trades, rate));
+    }
+    const prices = new Map((await this.getAuctionsOfficialPriceBatch(inZone.map((x) => x.id))).map((p) => [p.id, p.officialPrice.manwon]));
+    return inZone.map((x) => {
+      const gap = gaps.get(x.zoneId) ?? null;
+      return { ...x, officialManwon: prices.get(x.id) ?? null, gapManwon: gap?.gap ?? null, tradeCount: gap?.tradeCount ?? 0, listingCount: gap?.listingCount ?? 0 };
     });
   }
 

@@ -220,6 +220,17 @@ export class RedevelopmentResearchController {
     return this.service.getAuctionsOfficialPriceBatch(ids);
   }
 
+  /** "내 물건" 목록의 재개발 물건 예상 매도가(저장된 조사 자료만 사용). */
+  @Post("auctions/expected-sale-batch")
+  async auctionsExpectedSaleBatch(@Headers() headers: Record<string, string>, @Body() body: { ids?: string[]; ratePct?: number }) {
+    requireAdmin(getAuthContext(headers));
+    const ids = (body?.ids ?? []).filter((id) => typeof id === "string" && id.trim());
+    if (!ids.length) return [];
+    if (ids.length > 200) throw new BadRequestException("한 번에 최대 200건까지 조회할 수 있습니다.");
+    const rate = Number(body?.ratePct);
+    return this.service.getExpectedSaleBatch(ids, Number.isFinite(rate) && rate > 0 && rate <= 500 ? rate : 126);
+  }
+
   /** 지도용: 조사로 저장된 호가·실거래 점(가격 라벨). */
   @Get("map-points")
   async mapPoints(@Headers() headers: Record<string, string>) {
