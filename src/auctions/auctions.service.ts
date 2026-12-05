@@ -29,6 +29,7 @@ import { parseTradingCountFromDetail } from "./trading-count.util";
 import type { AuctionFieldChange } from "./auction-change.entity";
 import { parseUnitFloorFromAddress, selectFloorAwareNaverPrice } from "./naver-floor-price.util";
 import { TagsService } from "../tags/tags.service";
+import { FavoriteChangeAlertService } from "../favorites/favorite-change-alert.service";
 import { nowPartsInKst } from "../common/kst-time.util";
 import { buildAuctionReferenceLinks, type AuctionReferenceLink } from "./reference-links.util";
 
@@ -55,6 +56,7 @@ export class AuctionsService implements OnModuleInit {
     @InjectRepository(AuctionChangeLog)
     private readonly changeLogRepo: Repository<AuctionChangeLog>,
     private readonly tagsService: TagsService,
+    private readonly favoriteAlerts: FavoriteChangeAlertService,
   ) {}
 
   /** 물건 상세의 외부 참고링크(부동산플래닛 등, 사용자 요청 2026-08-10:
@@ -580,6 +582,8 @@ export class AuctionsService implements OnModuleInit {
         changes,
       );
       item = await this.syncFactTags(item);
+      // 관리자 관심물건이 낙찰·변경되면 텔레그램 알림(수집·엑셀 갱신 경로).
+      void this.favoriteAlerts.notify(snapshotAuction(before), item, changes);
       return { item, created: false };
     }
 
@@ -705,6 +709,21 @@ export class AuctionsService implements OnModuleInit {
     }
     picked.sort((a, b) => a.bidTime - b.bidTime);
     return picked.slice(0, limit).map(({ auctionNo, link }) => ({ auctionNo, link }));
+  }
+
+  /** 관리자 관심물건 중 입찰일이 "내일 이후"인 진행 물건의 링크 — 기일 전 변경·취하도 알 수 있게 매일 작업이 함께 재조회한다. */
+  async listFavoritePendingLinks(limit: number): Promise<{ auctionNo: string; link: string }[]> {
+    const ids = await this.favoriteAlerts.listAdminFavoriteAuctionIds();
+    if (ids.length === 0) return [];
+    const rows = await this.auctionRepo.find({ where: { id: In(ids), status: AuctionStatus.APPROVED } });
+    const kst = nowPartsInKst();
+    const today = new Date(kst.year, kst.month - 1, kst.date).getTime();
+    return rows
+      .map((row) => ({ row, bid: this.parseBidDate(row.bidDate) }))
+      .filter(({ row, bid }) => row.link?.trim() && bid && bid.getTime() > today && !(Number(row.salePrice ?? 0) > 0) && !isClosedCaseState(row.caseState))
+      .sort((a, b) => a.bid!.getTime() - b.bid!.getTime())
+      .slice(0, limit)
+      .map(({ row }) => ({ auctionNo: row.auctionNo, link: row.link.trim() }));
   }
 
   async listTodayBidDateLinks(): Promise<{ auctionNo: string; link: string }[]> {

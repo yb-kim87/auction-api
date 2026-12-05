@@ -53,6 +53,8 @@ import { TODAY_BID_DATE_PRESET_ID, TODAY_BID_DATE_PRESET_LABEL } from "./crawler
 
 /** 매일 작업 한 번에 함께 재조회할 "임차인·점유 현황 대기" 물건 최대 수(한 번에 너무 많으면 조회 대기 시간 초과가 난다). */
 const TENANT_PENDING_DAILY_LIMIT = Math.max(0, Number(process.env.CRAWLER_TENANT_PENDING_LIMIT ?? 150) || 150);
+/** 매일 작업이 함께 재조회하는 진행 중 관심물건 최대 건수. */
+const FAVORITE_PENDING_DAILY_LIMIT = 100;
 
 const DEFAULT_WORKER_PORT = Number(process.env.CRAWLER_WORKER_PORT ?? 8765);
 const WORKER_START_TIMEOUT_MS = 30_000;
@@ -1873,7 +1875,11 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
       if (result.created) {
         this.localStatus.created += 1;
         // 매일 작업에서 "신규 알림" 대상 관심조건을 처리 중이면 신규 물건을 모아둔다.
-        this.presetNewItems?.push({
+        // 이미 입찰일이 지난(종료된) 과거 물건은 DB에 처음 들어왔더라도 알리지 않는다 — 입찰일이 오늘 이후인 물건만.
+        const bidDigits = (dto.bidDate ?? "").replace(/\D/g, "").slice(0, 8);
+        const todayKst = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10).replace(/-/g, "");
+        const isUpcoming = bidDigits.length === 8 && bidDigits >= todayKst;
+        if (isUpcoming) this.presetNewItems?.push({
           usage: dto.usage,
           auctionNo: dto.auctionNo,
           court: dto.court,
@@ -2290,7 +2296,14 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
             if (extraTenant.length > 0) {
               this.appendLog("info", `[매일작업] 임차인·점유 현황 대기 ${extraTenant.length}건 포함 (입찰일 가까운 순, 최대 ${TENANT_PENDING_DAILY_LIMIT}건)`);
             }
-            const links = [...todayLinks, ...extraTenant];
+            // 관심물건(진행 중)은 기일 전 변경·취하도 알림이 가도록 함께 재조회한다.
+            const favoritePending = await this.auctionsService.listFavoritePendingLinks(FAVORITE_PENDING_DAILY_LIMIT);
+            const pickedSet = new Set([...todayLinks, ...extraTenant].map((item) => item.link));
+            const extraFavorite = favoritePending.filter((item) => !pickedSet.has(item.link));
+            if (extraFavorite.length > 0) {
+              this.appendLog("info", `[매일작업] 진행 중 관심물건 ${extraFavorite.length}건 포함`);
+            }
+            const links = [...todayLinks, ...extraTenant, ...extraFavorite];
             if (links.length === 0) {
               this.appendLog("info", "[매일작업] 대상 물건 없음");
               presetResults.push({ label: presetLabel, collected: 0, created: 0, updated: 0, note: "대상 물건 없음" });
