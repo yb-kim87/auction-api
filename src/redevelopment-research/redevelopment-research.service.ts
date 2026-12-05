@@ -3,6 +3,7 @@ import { InjectRepository } from "@nestjs/typeorm";
 import { In, Repository } from "typeorm";
 import { Auction } from "../auctions/auction.entity";
 import { HousingOfficialPrice } from "../housing-price/entities/housing-official-price.entity";
+import { parcelFromAddress } from "./address-jibun.util";
 import { MolitTradeClientService, MolitTradeItem } from "../resale-match/molit-trade-client.service";
 import { RedevelopmentZone } from "../redevelopment/entities/redevelopment-zone.entity";
 import { RedevelopmentNaverListing } from "./entities/redevelopment-naver-listing.entity";
@@ -1297,6 +1298,22 @@ export class RedevelopmentResearchService {
     };
   }
 
+  /** 경매물건의 공시가 매칭용 지번. 주소에 적힌 지번을 우선한다 — 좌표 역변환은 옆 필지를 돌려주기도 한다
+   * (실측 2026-12-05: 독산동 889-32의 좌표가 889-3으로 나옴). 주소에서 지번을 못 읽거나(도로명) 그 지번의
+   * 공시가 자료가 없으면 좌표로 찾는다. */
+  private async auctionPriceKey(auction: { address: string; latitude: number | null; longitude: number | null }) {
+    const parcel = parcelFromAddress(auction.address);
+    if (parcel) {
+      const geo = await this.kakao.geocode(parcel.query);
+      if (geo?.legalDongCode) {
+        const found = { legalDongCode: geo.legalDongCode, jibun: parcel.jibun };
+        const rows = await this.loadBuildingPrices([found]);
+        if ([...rows.values()].some((r) => r.length > 0)) return found;
+      }
+    }
+    return this.kakao.jibunAt(auction.latitude as number, auction.longitude as number);
+  }
+
   /** 구역 팝업의 "구역 안 경매물건" 여러 건의 공시가만 한 번에 추정한다(사용자 요청,
    * 2026-10-25: "조사 표 안에 경매물건도 넣어달라"). getAuctionResearch와 달리
    * 네이버/국토부 호출(해당 구역의 getZoneResults)은 하지 않는다 — 주소→지번(카카오
@@ -1315,7 +1332,7 @@ export class RedevelopmentResearchService {
         const ho = hoMatch ? hoMatch[1] : null;
         const area = Number(String(auction.area ?? "").replace(/[^\d.]/g, "")) || null;
         const landShare = parseFloat(String(auction.landShare ?? "").replace(/[^\d.]/g, "")) || null;
-        const j = await this.kakao.jibunAt(auction.latitude, auction.longitude);
+        const j = await this.auctionPriceKey(auction);
         return { id: auction.id, floor, ho, area, landShare, j };
       }),
     );
@@ -1349,7 +1366,7 @@ export class RedevelopmentResearchService {
     const floor = floorMatch ? Number(floorMatch[1]) : null;
     const ho = hoMatch ? hoMatch[1] : null;
     const area = Number(String(auction.area ?? "").replace(/[^\d.]/g, "")) || null;
-    const j = await this.kakao.jibunAt(auction.latitude, auction.longitude);
+    const j = await this.auctionPriceKey(auction);
     const prices = await this.loadBuildingPrices([{ legalDongCode: j?.legalDongCode ?? null, jibun: j?.jibun ?? null }]);
     const key = j?.legalDongCode && j.jibun ? `${j.legalDongCode}|${j.jibun.split("-")[0]}|${j.jibun.split("-")[1] ?? "0"}` : null;
     const results = await this.getZoneResults(near[0].zone.id, tol);
