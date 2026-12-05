@@ -34,6 +34,7 @@ import {
 } from "./crawler-algorithm.service";
 import { buildDailyJobReport, buildDailyJobSkipMessage, buildPresetNewItemsMessage, type DailyJobPresetResult, type DailyNewItem } from "./crawler-daily-report";
 import { mapCrawledItem } from "./crawler-item.mapper";
+import type { ListStatusItem } from "../auctions/list-status-sweep.util";
 import { filterCollectedUrls } from "./crawler-url.util";
 import { randomUUID } from "crypto";
 import type {
@@ -55,6 +56,8 @@ import { TODAY_BID_DATE_PRESET_ID, TODAY_BID_DATE_PRESET_LABEL } from "./crawler
 const TENANT_PENDING_DAILY_LIMIT = Math.max(0, Number(process.env.CRAWLER_TENANT_PENDING_LIMIT ?? 150) || 150);
 /** 매일 작업이 함께 재조회하는 진행 중 관심물건 최대 건수. */
 const FAVORITE_PENDING_DAILY_LIMIT = 100;
+/** 취하·변경 점검의 하루 목록 요청이 이 횟수를 넘으면 알림에 경고를 붙인다(2026-12-05 실측 9회). */
+const STATUS_SWEEP_REQUEST_WARN = 15;
 
 const DEFAULT_WORKER_PORT = Number(process.env.CRAWLER_WORKER_PORT ?? 8765);
 const WORKER_START_TIMEOUT_MS = 30_000;
@@ -2136,6 +2139,31 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
   /** 매일 작업 중 "신규 알림" 관심조건을 처리하는 동안만 배열이 채워진다(아니면 null). */
   private presetNewItems: DailyNewItem[] | null = null;
 
+  private async runStatusSweep(): Promise<DailyJobPresetResult> {
+    const label = "취하·변경 점검";
+    try {
+      await this.ensureWorker();
+      const res = await this.workerFetch<{ items: ListStatusItem[]; requests: number; truncated: boolean }>(
+        "/status-sweep-v3",
+        { method: "POST", body: "{}" },
+      );
+      const { changed } = await this.auctionsService.applyListStatuses(res.items ?? []);
+      const total = Object.values(changed).reduce((n, v) => n + v, 0);
+      const detail = Object.entries(changed).map(([k, v]) => `${k} ${v}`).join(", ");
+      const warnings = [
+        res.requests > STATUS_SWEEP_REQUEST_WARN ? `⚠️ 목록 요청 ${res.requests}회로 많아짐` : "",
+        res.truncated ? "⚠️ 페이지 상한 초과, 일부 미확인" : "",
+      ].filter(Boolean);
+      const note = [`목록 요청 ${res.requests}회, 목록 ${res.items?.length ?? 0}건`, detail, ...warnings].filter(Boolean).join(" · ");
+      this.appendLog(warnings.length ? "warn" : "info", `[매일작업] ${label}: 상태 갱신 ${total}건 (${note})`);
+      return { label, created: 0, updated: total, note };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "알 수 없는 오류";
+      this.appendLog("error", `[매일작업] ${label} 실패: ${message}`);
+      return { label, created: 0, updated: 0, error: message };
+    }
+  }
+
   /** 신규 알림 관심조건의 조회가 끝났을 때, 새로 등록된 물건을 텔레그램으로 알린다. */
   private notifyPresetNewItems(label: string) {
     const items = this.presetNewItems ?? [];
@@ -2287,6 +2315,8 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
           preset !== TODAY_BID_DATE_PRESET_ID && (schedule.alertPresets ?? []).includes(preset) ? [] : null;
 
         if (preset === TODAY_BID_DATE_PRESET_ID) {
+          // 입찰일 전에 취하·변경된 물건을 목록만으로 먼저 반영한다(실패해도 당일물건 조회는 계속).
+          if (scheduleCrawlerVersion === "v3") presetResults.push(await this.runStatusSweep());
           try {
             const todayLinks = await this.auctionsService.listTodayBidDateLinks();
             // 임차인·점유 현황이 아직 안 올라온 입찰 예정 물건도 같이 재조회한다(채워지면 다음부터 목록에서 빠진다).

@@ -56,6 +56,7 @@ from presets_httpx import (
     PA_LIST_PATH,
 )
 from tank_detail import tid_from_url
+from status_sweep import run_status_sweep
 
 
 async def _collect_urls_v3(
@@ -300,6 +301,18 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(502, {"error": f"탱크옥션 로그인 확인 실패: {exc}"})
                 return
             self._send_json(200, {"ok": True})
+            return
+
+        if path == "/status-sweep-v3":
+            try:
+                result = asyncio.run(run_status_sweep())
+            except LoginCredentialsMissing as exc:
+                self._send_json(400, {"error": str(exc)})
+                return
+            except Exception as exc:  # noqa: BLE001
+                self._send_json(502, {"error": f"취하·변경 점검 실패: {exc}"})
+                return
+            self._send_json(200, {"ok": True, **result})
             return
 
         if path == "/count-search-v3":

@@ -26,6 +26,7 @@ import {
   type ChangeSource,
 } from "./auction-change.util";
 import { parseTradingCountFromDetail } from "./trading-count.util";
+import { listStatusLabel, tidFromLink, type ListStatusItem } from "./list-status-sweep.util";
 import type { AuctionFieldChange } from "./auction-change.entity";
 import { parseUnitFloorFromAddress, selectFloorAwareNaverPrice } from "./naver-floor-price.util";
 import { TagsService } from "../tags/tags.service";
@@ -709,6 +710,44 @@ export class AuctionsService implements OnModuleInit {
     }
     picked.sort((a, b) => a.bidTime - b.bidTime);
     return picked.slice(0, limit).map(({ auctionNo, link }) => ({ auctionNo, link }));
+  }
+
+  /** 취하·변경 점검: 목록에서 확인한 상태를 아직 낙찰·종결 전인 물건의 사건상태에 반영한다(상세 재조회 없음).
+   * 상태가 이미 같으면 아무것도 하지 않는다. */
+  async applyListStatuses(items: ListStatusItem[]): Promise<{ matched: number; changed: Record<string, number> }> {
+    const labelByTid = new Map<string, string>();
+    for (const it of items) {
+      const label = listStatusLabel(it.sta2);
+      if (label && it.tid) labelByTid.set(String(it.tid), label);
+    }
+    const changed: Record<string, number> = {};
+    if (labelByTid.size === 0) return { matched: 0, changed };
+
+    const candidates = await this.auctionRepo.find({
+      where: { status: AuctionStatus.APPROVED },
+      select: ["id", "link", "caseState", "salePrice"],
+    });
+    let matched = 0;
+    for (const row of candidates) {
+      const tid = tidFromLink(row.link);
+      const label = tid ? labelByTid.get(tid) : undefined;
+      if (!label) continue;
+      matched += 1;
+      if (Number(row.salePrice ?? 0) > 0 || isClosedCaseState(row.caseState) || row.caseState?.trim() === label) continue;
+
+      const item = await this.auctionRepo.findOne({ where: { id: row.id } });
+      if (!item) continue;
+      const before = this.cloneAuctionState(item);
+      item.caseState = label;
+      const changes = buildFieldChanges(snapshotAuction(before), snapshotAuction(item));
+      if (changes.length === 0) continue;
+      const saved = await this.auctionRepo.save(item);
+      await this.recordChanges(saved.id, before, saved, "status-sweep", "crawler", changes);
+      const synced = await this.syncFactTags(saved);
+      await this.favoriteAlerts.notify(snapshotAuction(before), synced, changes);
+      changed[label] = (changed[label] ?? 0) + 1;
+    }
+    return { matched, changed };
   }
 
   /** 관리자 관심물건 중 입찰일이 "내일 이후"인 진행 물건의 링크 — 기일 전 변경·취하도 알 수 있게 매일 작업이 함께 재조회한다. */
