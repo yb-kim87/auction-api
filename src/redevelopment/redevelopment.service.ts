@@ -1,6 +1,7 @@
+import { opposableDeposit } from "./opposable-deposit.util";
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
-import { IsNull, Not, Repository } from "typeorm";
+import { In, IsNull, Not, Repository } from "typeorm";
 import { Auction } from "../auctions/auction.entity";
 import { isClosedCaseState } from "../auctions/crawl-item-validation.util";
 import { RedevelopmentPoint, RedevelopmentZone } from "./entities/redevelopment-zone.entity";
@@ -209,14 +210,21 @@ export class RedevelopmentService {
       this.auctionRepo.find({
         // 구역 안이거나 경계 100m 이내로 표시된(nearZone) 물건만 가져온다 — 좌표는 전부 저장돼 있어 전부 내려보내면 지도 데이터가 커진다.
         where: { latitude: Not(IsNull()), longitude: Not(IsNull()), nearZone: true },
-        select: ["id", "auctionNo", "address", "city", "district", "propType", "salePrice", "appraisedValue", "minPrice", "status", "caseState", "latitude", "longitude"],
+        select: ["id", "auctionNo", "address", "city", "district", "propType", "salePrice", "appraisedValue", "minPrice", "status", "caseState", "specialNote", "latitude", "longitude"],
       }),
     ]);
+
+    // 대항력·인수조건변경 표시가 있는 물건만 임차현황을 추가로 읽어 보증금을 계산한다(전체를 읽으면 지도 데이터 조회가 무거워진다).
+    const opposableIds = auctions.filter((a) => /대항력\s*있는\s*임차인|임차권\s*인수조건\s*변경/.test(a.specialNote ?? "")).map((a) => a.id);
+    const tenantRows = opposableIds.length
+      ? await this.auctionRepo.find({ where: { id: In(opposableIds) }, select: ["id", "tenantDetail", "buildingRegistry"] })
+      : [];
+    const depositById = new Map(tenantRows.map((r) => [r.id, opposableDeposit(r.tenantDetail, r.buildingRegistry)]));
 
     const auctionsWithZones = auctions.map((a) => {
       const point = { lat: a.latitude as number, lng: a.longitude as number };
       const zoneIds = zones.filter((z) => isPointInPolygon(point, z.polygon)).map((z) => z.id);
-      return { ...a, zoneIds, isClosedCase: isClosedCaseState(a.caseState) || /^낙찰/.test((a.caseState ?? "").trim()) };
+      return { ...a, zoneIds, opposableDeposit: depositById.get(a.id) ?? null, isClosedCase: isClosedCaseState(a.caseState) || /^낙찰/.test((a.caseState ?? "").trim()) };
     });
 
     return { zones, auctions: auctionsWithZones };

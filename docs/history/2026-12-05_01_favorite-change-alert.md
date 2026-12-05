@@ -14,3 +14,8 @@
 - `AuctionsService.applyListStatuses`: tid로 대조해 낙찰·종결 전 물건의 사건상태만 갱신(상세 재조회 없음), 변경 이력·관심물건 알림.
 - 하루 요청이 15회를 넘으면 텔레그램 보고에 경고.
 - 취하는 "진행외(13)"가 아니라 "종국(14, sta2 1415)"에 속한다.
+
+## 재개발 목록·지도의 대항력 뱃지와 보증금
+- `redevelopment/opposable-deposit.util.ts`: 대항력·인수조건변경 표시 물건만 임차현황을 읽어, 전입일이 말소기준일보다 빠른 임차인의 보증금 합계(미상 여부)를 `getMapData`의 `opposableDeposit`으로 내려준다.
+- 프론트 `lib/auction-opposable.ts`: 대항력 임차인(주황) / 대항력+HUG 확인(노랑, 다른 임차인 가능) / HUG·HF 조건변경(초록) 뱃지.
+- 취하·변경 상태는 목록·지도·경매 상세에서 구분 표시(`lib/auction-off-state.ts`).
