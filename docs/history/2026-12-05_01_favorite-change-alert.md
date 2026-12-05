@@ -26,3 +26,4 @@
 - 2026타경5161 임차현황 불일치(2026-12-05): 수집(11/27) 후 탱크 상세가 갱신(mdtm 12/01)돼 임차인 3줄이 됐는데 재수집이 없었다. 해당 1건만 재수집해 import-item으로 반영. 화면(`TenantStatusPanel`)은 승계 임차권 중복 합산을 제거하고 원본 "인수조건변경"을 함께 표시하도록 수정.
 - 관심물건·최근물건 바로가기(2026-12-05, 프론트 effdc92): `AppHeader`에 `HeaderQuickLinks` 추가(`/favorites?tab=favorites|recent`). 관심물건 탭은 입찰일순(날짜별 D-day 묶음, 낙찰·취하·변경·지난 기일은 접기)이 기본, 카테고리순 선택 가능. 최근물건은 `AuctionDetailModal`에서 연 물건을 브라우저 localStorage에 40건 저장. 추천 API 50건 제한에서 빠지는 관심물건은 by-ids로 보충.
 - 내 물건 화면 보강(2026-12-05, 프론트 b50cef2·b811d83·후속): 상단 바로가기를 오른쪽 위 작은 링크로, 관심물건·최근물건에 카드/리스트 선택(`FavoriteListTable`, localStorage 유지), 입찰 달력은 `/favorites?tab=calendar` 탭(`BidCalendar`)으로 통합하고 `/favorites/calendar`는 리다이렉트.
+- 재개발 조사 탭 확대(2026-12-05): `useRedevelopmentTab`으로 내 물건·추천·전체 검색 상세창에도 관리자+nearZone 물건이면 "재개발 조사" 탭 표시(기존에는 관리자 재개발물건 화면에서만).
