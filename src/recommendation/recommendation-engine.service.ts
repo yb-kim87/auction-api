@@ -47,6 +47,8 @@ function hasOpposableTenantWithKeyword(
   });
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export interface RecommendationCriteria {
   investableWon: number;
   housingCount: number;
@@ -63,6 +65,8 @@ export interface RecommendationFilters {
   propType?: string[];
   maxFailureRate?: string;
   favoritesOnly?: boolean;
+  /** 관심물건 모드에서 대출 정보(loanInfoByItemId)를 함께 계산할 추가 물건(입찰계획·최근물건 등). 목록에는 넣지 않는다. */
+  loanIds?: string[];
   progressStatus?: ProgressStatus;
   search?: string;
   /** 사용자에게 노출되는 전략 라벨(예: "경쟁이 적은 투자")로 필터링,
@@ -208,8 +212,13 @@ export class RecommendationEngineService {
       favoritesOnly ? new Set(await this.favoritesService.listAuctionIds(username)) : null;
     const searchQuery = filters?.search?.trim().toLowerCase() || "";
 
+    // 관심물건 모드는 필요한 물건만 읽는다(전체 1만7천여 건을 읽어 거르면 몇십 MB). 검색어가 있으면 전체에서 찾는다.
+    const onlyIds =
+      favoriteIds && !searchQuery
+        ? [...new Set([...favoriteIds, ...(filters?.loanIds ?? [])])].filter((id) => UUID_RE.test(id))
+        : null;
     const auctions = await this.auctionRepo.find({
-      where: { status: AuctionStatus.APPROVED },
+      where: { status: AuctionStatus.APPROVED, ...(onlyIds ? { id: In(onlyIds) } : {}) },
       order: { createdAt: "DESC" },
     });
 

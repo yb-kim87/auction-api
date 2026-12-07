@@ -46,6 +46,7 @@ export class RecommendationController {
     @Query("rightsKeyword") rightsKeyword?: string,
     @Query("rightsScope") rightsScope?: string,
     @Query("rightsOpposable") rightsOpposable?: string,
+    @Query("loanIds") loanIds?: string,
   ) {
     const ctx = getAuthContext(headers);
     requireSearchAccess(ctx);
@@ -64,6 +65,7 @@ export class RecommendationController {
         propType: parseMultiValue(propType),
         maxFailureRate: maxFailureRate || undefined,
         favoritesOnly: favoritesOnly === "true",
+        loanIds: parseMultiValue(loanIds)?.slice(0, 200),
         progressStatus: VALID_PROGRESS_STATUS.has(progressStatus ?? "")
           ? (progressStatus as ProgressStatus)
           : undefined,
