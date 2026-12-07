@@ -217,8 +217,20 @@ export class RecommendationEngineService {
       favoriteIds && !searchQuery
         ? [...new Set([...favoriteIds, ...(filters?.loanIds ?? [])])].filter((id) => UUID_RE.test(id))
         : null;
+    // 거르고 정렬하는 데 필요 없는 큰 글 컬럼은 빼고 읽는다(화면에 보낼 페이지의 물건만 아래에서 전체를 다시 읽는다).
+    const skip = new Set(["education", "priceDetail", "tradingDetail", "bidInfo"]);
+    if (!filters?.rightsKeywords?.length) {
+      skip.add("tenantDetail");
+      skip.add("buildingRegistry");
+    }
+    const select = this.auctionRepo.metadata.columns
+      .map((column) => column.propertyName)
+      .filter((name) => !skip.has(name)) as (keyof Auction)[];
+    // 지역은 DB에서 바로 거른다(검색어·관심물건 모드는 지역 필터를 쓰지 않는다).
+    const cities = !searchQuery && !favoritesOnly && filters?.city?.length ? filters.city : null;
     const auctions = await this.auctionRepo.find({
-      where: { status: AuctionStatus.APPROVED, ...(onlyIds ? { id: In(onlyIds) } : {}) },
+      select,
+      where: { status: AuctionStatus.APPROVED, ...(onlyIds ? { id: In(onlyIds) } : {}), ...(cities ? { city: In(cities) } : {}) },
       order: { createdAt: "DESC" },
     });
 
@@ -424,12 +436,21 @@ export class RecommendationEngineService {
       options?.limit != null ? affordable.slice(offset, offset + options.limit) : affordable.slice(offset);
     // 대표 정책(무주택 기준)은 헤더 요약 문구 등 물건과 무관한 표시에만 사용한다.
     const fallbackPolicy = selectLoanPolicy(criteria, false, policies);
+    const pageIds = page.map((row) => row.item.id);
+    const fullById = new Map(
+      (pageIds.length ? await this.auctionRepo.find({ where: { id: In(pageIds) } }) : []).map((item) => [item.id, item]),
+    );
+    // 대출 정보도 보내는 물건 것만 담는다(전체를 담으면 응답이 수 MB가 된다).
+    const loanInfo: typeof loanInfoByItemId = {};
+    for (const id of [...pageIds, ...(filters?.loanIds ?? [])]) {
+      if (loanInfoByItemId[id]) loanInfo[id] = loanInfoByItemId[id];
+    }
     return {
-      items: page.map((row) => row.item),
+      items: page.map((row) => fullById.get(row.item.id) ?? row.item),
       criteria,
       loanRatio: fallbackPolicy?.loanRatio ?? null,
       loanPolicyLabel: fallbackPolicy?.label ?? null,
-      loanInfoByItemId,
+      loanInfoByItemId: loanInfo,
       total: affordable.length,
       hasMore: offset + page.length < affordable.length,
       creditScoreWarning: criteria.creditScoreWarning,
