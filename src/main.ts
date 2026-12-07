@@ -4,6 +4,7 @@ import { NestFactory } from "@nestjs/core";
 import cookieParser from "cookie-parser";
 import express from "express";
 import { AppModule } from "./app.module";
+import { AuctionMemoInterceptor } from "./auctions/auction-memo.interceptor";
 
 loadEnv({ path: join(__dirname, "..", ".env") });
 
@@ -35,6 +36,7 @@ async function bootstrap() {
   // 편집 데이터가 반복적으로 초기화되는 문제를 겪었다(2026-07-24). 강제 종료 자체는
   // 막을 수 없지만, 최소한 정상 종료 신호에는 안전하게 반응하도록 한다.
   app.enableShutdownHooks();
+  app.useGlobalInterceptors(new AuctionMemoInterceptor());
 
   // /public/* 경로(랜딩페이지에서 인증 없이 호출하는 공개 API)는 아임웹 랜딩
   // 도메인만 허용하고, 그 외 전체 API는 화이트리스트+쿠키 인증을 유지한다.

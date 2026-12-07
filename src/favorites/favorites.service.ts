@@ -4,7 +4,8 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
-import { Repository } from "typeorm";
+import { In, Repository } from "typeorm";
+import { Auction } from "../auctions/auction.entity";
 import { AuctionFavorite } from "./auction-favorite.entity";
 import { FavoriteCategory } from "./favorite-category.entity";
 import { UsersService } from "../users/users.service";
@@ -18,6 +19,8 @@ export class FavoritesService {
     private readonly favoriteRepo: Repository<AuctionFavorite>,
     @InjectRepository(FavoriteCategory)
     private readonly categoryRepo: Repository<FavoriteCategory>,
+    @InjectRepository(Auction)
+    private readonly auctionRepo: Repository<Auction>,
     private readonly usersService: UsersService,
   ) {}
 
@@ -39,12 +42,19 @@ export class FavoritesService {
   }
 
   /** 관심등록 목록을 분류(category)·메모까지 포함해 반환한다. */
-  async list(username: string): Promise<{ auctionId: string; category: string | null; memo: string | null }[]> {
+  /** 관리자는 개인 관심 메모 대신 물건 메모 하나만 쓴다(2026-12-07 통합). */
+  async list(username: string, isAdmin = false): Promise<{ auctionId: string; category: string | null; memo: string | null }[]> {
     const userId = await this.resolveUserId(username);
     const rows = await this.favoriteRepo.find({
       where: { userId },
       order: { createdAt: "DESC" },
     });
+    if (isAdmin) {
+      const ids = rows.map((row) => row.auctionId).filter((id) => UUID_RE.test(id));
+      const auctions = ids.length ? await this.auctionRepo.find({ where: { id: In(ids) }, select: { id: true, memo: true } }) : [];
+      const memoById = new Map(auctions.map((a) => [a.id, a.memo]));
+      return rows.map((row) => ({ auctionId: row.auctionId, category: row.category, memo: memoById.get(row.auctionId) || null }));
+    }
     return rows.map((row) => ({ auctionId: row.auctionId, category: row.category, memo: row.memo }));
   }
 
@@ -76,7 +86,7 @@ export class FavoritesService {
     return { name: normalized };
   }
 
-  async add(username: string, auctionId: string, category?: string | null, memo?: string | null) {
+  async add(username: string, auctionId: string, category?: string | null, memo?: string | null, isAdmin = false) {
     // 잘못된 라우팅/클라이언트 호출로 UUID가 아닌 값이 auctionId로 들어오면
     // 조용히 저장하지 않고 즉시 거부한다 — 과거 "categories"라는 값이
     // 저장돼 그 값이 포함된 이후 /auctions/by-ids 배치 조회 전체가 Postgres
@@ -87,7 +97,9 @@ export class FavoritesService {
     }
     const userId = await this.resolveUserId(username);
     const normalizedCategory = category?.trim() || null;
-    const normalizedMemo = memo?.trim() || null;
+    // 관리자의 메모는 물건 메모에 저장한다. 문자열일 때만 반영하고(빈 문자열=지우기), null/생략이면 그대로 둔다.
+    if (isAdmin && typeof memo === "string") await this.auctionRepo.update({ id: auctionId }, { memo: memo.trim() });
+    const normalizedMemo = isAdmin ? null : memo?.trim() || null;
     if (normalizedCategory) await this.createCategory(username, normalizedCategory);
     const existing = await this.favoriteRepo.findOne({
       where: { userId, auctionId },
@@ -98,7 +110,7 @@ export class FavoritesService {
         existing.category = normalizedCategory;
         changed = true;
       }
-      if (existing.memo !== normalizedMemo) {
+      if (!isAdmin && existing.memo !== normalizedMemo) {
         existing.memo = normalizedMemo;
         changed = true;
       }

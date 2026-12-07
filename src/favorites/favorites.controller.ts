@@ -11,6 +11,7 @@ import {
   getAuthContext,
   requireAuth,
 } from "../common/auth-context";
+import { UserRole } from "../common/constants";
 import { FavoritesService } from "./favorites.service";
 
 @Controller("favorites")
@@ -22,7 +23,7 @@ export class FavoritesController {
     const ctx = getAuthContext(headers);
     requireAuth(ctx);
     const auctionIds = await this.favoritesService.listAuctionIds(ctx.username);
-    const items = await this.favoritesService.list(ctx.username);
+    const items = await this.favoritesService.list(ctx.username, ctx.role === UserRole.ADMIN);
     return { auctionIds, items };
   }
 
@@ -53,7 +54,7 @@ export class FavoritesController {
   ) {
     const ctx = getAuthContext(headers);
     requireAuth(ctx);
-    return this.favoritesService.add(ctx.username, auctionId, body?.category, body?.memo);
+    return this.favoritesService.add(ctx.username, auctionId, body?.category, body?.memo, ctx.role === UserRole.ADMIN);
   }
 
   @Delete(":auctionId")

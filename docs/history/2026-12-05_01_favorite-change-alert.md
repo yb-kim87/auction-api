@@ -28,3 +28,4 @@
 - 내 물건 화면 보강(2026-12-05, 프론트 b50cef2·b811d83·후속): 상단 바로가기를 오른쪽 위 작은 링크로, 관심물건·최근물건에 카드/리스트 선택(`FavoriteListTable`, localStorage 유지), 입찰 달력은 `/favorites?tab=calendar` 탭(`BidCalendar`)으로 통합하고 `/favorites/calendar`는 리다이렉트.
 - 재개발 조사 탭 확대(2026-12-05): `useRedevelopmentTab`으로 내 물건·추천·전체 검색 상세창에도 관리자+nearZone 물건이면 "재개발 조사" 탭 표시(기존에는 관리자 재개발물건 화면에서만).
 - 내 물건 예상 매도가·안전마진(2026-12-05): `POST /redevelopment-research/auctions/expected-sale-batch`(관리자, 저장 자료만 사용)가 구역 안 물건의 공시가·예상 구역갭(`zone-gap.util.ts`, 조사표 계산 이식)을 내려준다. 예상 매도가 = 공시가×전세가율 + 구역갭, 안전마진 = 예상 매도가 − 최저가(낙찰 건은 판단 제외). 설정 마진(만원, localStorage)에 못 미치면 "마진 부족" 표시. 예: 2026타경4340 → 36,067만.
+- 메모 통합(2026-12-07): 관리자의 관심 메모와 물건 메모를 `auctions.memo` 하나로 합쳤다(favorites list/add가 관리자면 물건 메모를 읽고 씀, null이면 유지·빈 문자열이면 삭제). 합치면서 물건 메모는 관리자 전용으로 전환(`auction-memo.interceptor.ts`가 비관리자 응답의 memo를 비움). 회원의 개인 관심 메모는 그대로.
