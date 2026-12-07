@@ -313,15 +313,21 @@ export class RedevelopmentResearchService {
   // ───────────────────────── 시작 ─────────────────────────
 
   /** 가까운 순으로 구역 후보를 찾는다(경계 오차범위 포함). 같은 구(region)의 구역만 본다. */
-  private async zonesNear(lat: number, lng: number, district: string | null, toleranceM: number): Promise<Array<{ zone: RedevelopmentZone; distanceM: number }>> {
+  private async zonesNear(lat: number, lng: number, district: string | null, toleranceM: number, cache?: Map<string, Promise<RedevelopmentZone[]>>): Promise<Array<{ zone: RedevelopmentZone; distanceM: number }>> {
     // 구(district)로 후보를 좁히되, 관리자가 직접 그린 신규구역은 지역명을 비워 두는 일이 많아 region이 빈 구역도 함께 본다
     // (예전엔 region이 같은 구역만 봐서 신규구역 안 경매물건이 "속한 구역을 찾지 못했습니다"로 나왔다). 지역명이 "서울특별시 강동구"처럼 길게 적힌 경우도 포함한다.
-    const zones = district
-      ? await this.zoneRepo
-          .createQueryBuilder("z")
-          .where("z.region = :d OR z.region = '' OR z.region LIKE :like", { d: district, like: `%${district}%` })
-          .getMany()
-      : await this.zoneRepo.find();
+    // 여러 물건을 한 번에 판정할 때는 같은 구의 구역 목록을 한 번만 읽는다.
+    let loading = cache?.get(district ?? "");
+    if (!loading) {
+      loading = district
+        ? this.zoneRepo
+            .createQueryBuilder("z")
+            .where("z.region = :d OR z.region = '' OR z.region LIKE :like", { d: district, like: `%${district}%` })
+            .getMany()
+        : this.zoneRepo.find();
+      cache?.set(district ?? "", loading);
+    }
+    const zones = await loading;
     const found: Array<{ zone: RedevelopmentZone; distanceM: number }> = [];
     for (const zone of zones) {
       if (!zone.polygon || zone.polygon.length < 3) continue;
@@ -1357,17 +1363,25 @@ export class RedevelopmentResearchService {
   async getExpectedSaleBatch(auctionIds: string[], ratePct: number) {
     const rate = ratePct / 100;
     const auctions = await this.auctionRepo.find({ where: { id: In(auctionIds) } });
-    const inZone: Array<{ id: string; zoneId: string; zoneName: string }> = [];
+    const inZone: Array<{ id: string; zoneId: string; zoneName: string; badge: string }> = [];
+    const zoneCache = new Map<string, Promise<RedevelopmentZone[]>>();
     for (const a of auctions) {
       if (a.latitude == null || a.longitude == null) continue;
-      const near = await this.zonesNear(a.latitude, a.longitude, a.district || null, DEFAULT_CALL_TOLERANCE_M);
-      if (near.length) inZone.push({ id: a.id, zoneId: near[0].zone.id, zoneName: near[0].zone.name });
+      const near = await this.zonesNear(a.latitude, a.longitude, a.district || null, DEFAULT_CALL_TOLERANCE_M, zoneCache);
+      // badge: 목록의 구역 이름 뱃지(경계 안에 든 재개발닷컴 구역만, 지도 표시와 같은 기준).
+      const badge = near.filter((n) => n.distanceM <= 0 && n.zone.sourceDatasetId === "jaegebal").map((n) => n.zone.name).join(", ");
+      if (near.length) inZone.push({ id: a.id, zoneId: near[0].zone.id, zoneName: near[0].zone.name, badge });
     }
     if (!inZone.length) return [];
     const gaps = new Map<string, ReturnType<typeof analyzeZoneGap>>();
-    for (const zoneId of new Set(inZone.map((x) => x.zoneId))) {
-      const results = await this.getZoneResults(zoneId, DEFAULT_CALL_TOLERANCE_M);
-      gaps.set(zoneId, analyzeZoneGap(results.listings, results.trades, rate));
+    const zoneIds = Array.from(new Set(inZone.map((x) => x.zoneId)));
+    for (let i = 0; i < zoneIds.length; i += 4) {
+      await Promise.all(
+        zoneIds.slice(i, i + 4).map(async (zoneId) => {
+          const results = await this.getZoneResults(zoneId, DEFAULT_CALL_TOLERANCE_M);
+          gaps.set(zoneId, analyzeZoneGap(results.listings, results.trades, rate));
+        }),
+      );
     }
     const prices = new Map((await this.getAuctionsOfficialPriceBatch(inZone.map((x) => x.id))).map((p) => [p.id, p.officialPrice.manwon]));
     return inZone.map((x) => {

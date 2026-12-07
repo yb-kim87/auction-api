@@ -227,9 +227,22 @@ export class RedevelopmentService {
     const depositById = new Map(tenantRows.map((r) => [r.id, opposableDeposit(r.tenantDetail, r.buildingRegistry)]));
     const juniorUnknownIds = new Set(tenantRows.filter((r) => hasJuniorUnknownDeposit(r.tenantDetail, r.buildingRegistry)).map((r) => r.id));
 
+    // 구역마다 외곽 사각형을 먼저 구해 두고 그 안에 든 점만 정밀 판정한다. 전부 대조하면(2,600건×2,800구역) 십수 초 동안 서버가 멈춘다.
+    const boxes = zones.map((z) => {
+      const box = { minLat: 90, maxLat: -90, minLng: 180, maxLng: -180 };
+      for (const p of z.polygon ?? []) {
+        box.minLat = Math.min(box.minLat, p.lat);
+        box.maxLat = Math.max(box.maxLat, p.lat);
+        box.minLng = Math.min(box.minLng, p.lng);
+        box.maxLng = Math.max(box.maxLng, p.lng);
+      }
+      return { zone: z, ...box };
+    });
     const auctionsWithZones = auctions.map((a) => {
       const point = { lat: a.latitude as number, lng: a.longitude as number };
-      const zoneIds = zones.filter((z) => isPointInPolygon(point, z.polygon)).map((z) => z.id);
+      const zoneIds = boxes
+        .filter((b) => point.lat >= b.minLat && point.lat <= b.maxLat && point.lng >= b.minLng && point.lng <= b.maxLng && isPointInPolygon(point, b.zone.polygon))
+        .map((b) => b.zone.id);
       return { ...a, zoneIds, opposableDeposit: depositById.get(a.id) ?? null, juniorUnknown: juniorUnknownIds.has(a.id), isClosedCase: isClosedCaseState(a.caseState) || /^낙찰/.test((a.caseState ?? "").trim()) };
     });
 
