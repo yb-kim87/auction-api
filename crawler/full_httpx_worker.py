@@ -251,6 +251,25 @@ def _case_state_note(api_result: dict) -> str:
     return ""
 
 
+def _failure_reason(exc: Exception) -> str:
+    """텔레그램 결과 알림에 원인별 건수로 보여줄 짧은 분류."""
+    if isinstance(exc, SessionExpiredError):
+        return "로그인 만료"
+    if isinstance(exc, httpx.TimeoutException):
+        return "접속 시간 초과"
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"HTTP {exc.response.status_code}"
+    if isinstance(exc, httpx.HTTPError):
+        return "접속 오류"
+    return "기타 오류"
+
+
+def _count_failure(state, reason: str) -> None:
+    """state.lock을 잡은 상태에서 호출한다."""
+    state.failed += 1
+    state.fail_reasons[reason] = state.fail_reasons.get(reason, 0) + 1
+
+
 async def _run_full_httpx_with_state(
     tids: list[str],
     *,
@@ -290,6 +309,7 @@ async def _run_full_httpx_with_state(
                 detail = str(exc) or type(exc).__name__
                 with state.lock:
                     state.completed += 1
+                    _count_failure(state, _failure_reason(exc))
                     state.last_message = f"[{state.completed}/{total}] tid={tid} 실패: {detail}"
                     state.events.append(state.last_message)
                 return
@@ -298,6 +318,7 @@ async def _run_full_httpx_with_state(
             if not valid:
                 with state.lock:
                     state.completed += 1
+                    state.skipped += 1
                     state.last_message = f"[{state.completed}/{total}] 저장 스킵 ({skip_reason})"
                     state.events.append(state.last_message)
                 return
@@ -322,6 +343,7 @@ async def _run_full_httpx_with_state(
             except httpx.HTTPError as exc:
                 with state.lock:
                     state.completed += 1
+                    _count_failure(state, "저장 실패")
                     state.last_message = (
                         f"[{state.completed}/{total}] {item.get('auctionNo')} 저장 실패: {exc}"
                     )
@@ -365,6 +387,9 @@ def full_httpx_crawl_worker(
         state.total = len(tids)
         state.created = 0
         state.updated = 0
+        state.failed = 0
+        state.skipped = 0
+        state.fail_reasons = {}
         state.stop_requested = False
         state.error = None
         state.events.clear()

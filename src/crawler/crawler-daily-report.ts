@@ -8,6 +8,12 @@ export type DailyJobPresetResult = {
   collected?: number;
   /** 조회 완료 처리된 건수. */
   completed?: number;
+  /** 조회·저장에 실패한 건수(completed에 포함). */
+  failed?: number;
+  /** 내용이 부족해 저장하지 않은 건수(completed에 포함). */
+  skipped?: number;
+  /** 실패 원인별 건수. */
+  failReasons?: Record<string, number>;
   /** DB에 신규 등록된 경매물건 수. */
   created: number;
   /** DB에서 갱신된 경매물건 수. */
@@ -76,10 +82,25 @@ export function buildDailyJobReport(a: {
   const finished = new Date(a.finishedAt);
   const failed = a.results.filter((r) => r.error);
   const allFailed = (a.results.length > 0 && failed.length === a.results.length) || (!!a.fatalError && a.results.length === 0);
+  const failedItems = a.results.reduce((n, r) => n + (r.failed ?? 0), 0);
+  const skippedItems = a.results.reduce((n, r) => n + (r.skipped ?? 0), 0);
+  const reasons: Record<string, number> = {};
+  for (const r of a.results) {
+    for (const [reason, n] of Object.entries(r.failReasons ?? {})) reasons[reason] = (reasons[reason] ?? 0) + n;
+  }
+  const reasonText = Object.entries(reasons).sort((x, y) => y[1] - x[1]).map(([k, v]) => `${k} ${v.toLocaleString("ko-KR")}`).join(", ");
   const hasProblem = failed.length > 0 || !!a.fatalError;
   const timedOut = a.results.some((r) => r.timedOut);
-  const icon = allFailed ? "❌" : hasProblem ? "⚠️" : timedOut ? "⚠️" : "✅";
-  const title = allFailed ? "실패" : hasProblem ? "일부 실패" : timedOut ? "완료(대기 시간 초과 있음)" : "완료";
+  const icon = allFailed ? "❌" : hasProblem || failedItems > 0 || timedOut ? "⚠️" : "✅";
+  const title = allFailed
+    ? "실패"
+    : hasProblem
+      ? "일부 실패"
+      : failedItems > 0
+        ? `완료(물건 ${failedItems.toLocaleString("ko-KR")}건 실패)`
+        : timedOut
+          ? "완료(대기 시간 초과 있음)"
+          : "완료";
   const created = a.results.reduce((n, r) => n + r.created, 0);
   const updated = a.results.reduce((n, r) => n + r.updated, 0);
   const collected = a.results.reduce((n, r) => n + (r.collected ?? 0), 0);
@@ -89,13 +110,16 @@ export function buildDailyJobReport(a: {
     `${icon} 매일 작업 ${title} (설정 ${a.scheduleTime})`,
     `${md(started)} ${hm(started)} 시작 → ${hm(finished)} 종료 (${duration(a.finishedAt - a.startedAt)})`,
     `관심조건 ${a.results.length}개${collected ? ` · 조회 대상 ${collected.toLocaleString("ko-KR")}건 중 ${completed.toLocaleString("ko-KR")}건 처리` : ""}`,
+    ...(completed
+      ? [`성공 ${Math.max(0, completed - failedItems - skippedItems).toLocaleString("ko-KR")}건 · 실패 ${failedItems.toLocaleString("ko-KR")}건${reasonText ? ` (${reasonText})` : ""}${skippedItems ? ` · 저장 제외 ${skippedItems.toLocaleString("ko-KR")}건` : ""}`]
+      : []),
     `경매물건 신규 ${created.toLocaleString("ko-KR")}건 · 갱신 ${updated.toLocaleString("ko-KR")}건`,
   ];
   if (created === 0 && updated === 0 && !hasProblem) lines.push("이번에는 신규·갱신된 물건이 없습니다.");
 
   for (const r of a.results.slice(0, 8)) {
     if (r.error) lines.push(`❌ ${r.label}: ${r.error}`);
-    else lines.push(`• ${r.label}: 신규 ${r.created} · 갱신 ${r.updated}${r.note ? ` (${r.note})` : ""}${r.timedOut ? " ⏱️대기 시간 초과" : ""}`);
+    else lines.push(`• ${r.label}: 신규 ${r.created} · 갱신 ${r.updated}${r.failed ? ` · 실패 ${r.failed}` : ""}${r.note ? ` (${r.note})` : ""}${r.timedOut ? " ⏱️대기 시간 초과" : ""}`);
   }
   if (a.results.length > 8) lines.push(`…외 관심조건 ${a.results.length - 8}개`);
   if (a.fatalError) lines.push(`❌ 예약 작업 오류: ${a.fatalError}`);

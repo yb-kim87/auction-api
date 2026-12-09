@@ -1538,6 +1538,9 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
     this.localStatus.repeatAfterCollect = Boolean(dto.repeatAfterCollect);
     this.localStatus.created = 0;
     this.localStatus.updated = 0;
+    this.localStatus.failed = 0;
+    this.localStatus.skipped = 0;
+    this.localStatus.failReasons = {};
     this.importItemCount = 0;
     this.jobRunning = true;
 
@@ -2350,6 +2353,9 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
                 label: presetLabel,
                 collected: links.length,
                 completed: this.localStatus.completed,
+                failed: this.localStatus.failed,
+                skipped: this.localStatus.skipped,
+                failReasons: this.localStatus.failReasons,
                 created: this.localStatus.created,
                 updated: this.localStatus.updated,
                 timedOut,
@@ -2409,6 +2415,9 @@ export class CrawlerService implements OnModuleInit, OnModuleDestroy {
               label: presetLabel,
               collected,
               completed: this.localStatus.completed,
+              failed: this.localStatus.failed,
+              skipped: this.localStatus.skipped,
+              failReasons: this.localStatus.failReasons,
               created: this.localStatus.created,
               updated: this.localStatus.updated,
               timedOut,

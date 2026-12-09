@@ -175,6 +175,9 @@ class CrawlerStateV3:
         self.total = 0
         self.created = 0
         self.updated = 0
+        self.failed = 0
+        self.skipped = 0
+        self.fail_reasons: dict[str, int] = {}
         self.error: str | None = None
         self.last_message: str | None = None
         self.stop_requested = False
@@ -192,6 +195,9 @@ class CrawlerStateV3:
                 "total": self.total,
                 "created": self.created,
                 "updated": self.updated,
+                "failed": self.failed,
+                "skipped": self.skipped,
+                "failReasons": dict(self.fail_reasons),
                 "error": self.error,
                 "lastMessage": self.last_message,
                 "events": events,

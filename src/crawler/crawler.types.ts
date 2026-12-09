@@ -255,6 +255,11 @@ export type CrawlerStatus = {
   total: number;
   created: number;
   updated: number;
+  /** 이번 조회에서 실패한 물건 수(v3 워커). completed에는 실패도 포함된다. */
+  failed?: number;
+  /** 내용이 부족해 저장하지 않은 물건 수(v3 워커). */
+  skipped?: number;
+  failReasons?: Record<string, number>;
   repeatAfterCollect: boolean;
   scheduledTime: string | null;
   scheduleEnabled: boolean;
