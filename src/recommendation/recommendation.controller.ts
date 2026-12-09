@@ -1,6 +1,7 @@
 import { Controller, Get, Headers, Query } from "@nestjs/common";
 import { getAuthContext, requireSearchAccess } from "../common/auth-context";
 import { RecommendationEngineService } from "./recommendation-engine.service";
+import { parseBidderCount } from "./bidder-count.util";
 import { parseMoneyToWon, type ProgressStatus } from "./investment-math.util";
 import { TagsService } from "../tags/tags.service";
 import { UserRole } from "../common/constants";
@@ -49,6 +50,8 @@ export class RecommendationController {
     @Query("loanIds") loanIds?: string,
     @Query("minViews") minViews?: string,
     @Query("maxViews") maxViews?: string,
+    @Query("minBidders") minBidders?: string,
+    @Query("maxBidders") maxBidders?: string,
   ) {
     const ctx = getAuthContext(headers);
     requireSearchAccess(ctx);
@@ -68,6 +71,8 @@ export class RecommendationController {
         maxFailureRate: maxFailureRate || undefined,
         favoritesOnly: favoritesOnly === "true",
         loanIds: parseMultiValue(loanIds)?.slice(0, 200),
+        minBidders: ctx.role === UserRole.ADMIN && minBidders && Number.isFinite(Number(minBidders)) ? Number(minBidders) : undefined,
+        maxBidders: ctx.role === UserRole.ADMIN && maxBidders && Number.isFinite(Number(maxBidders)) ? Number(maxBidders) : undefined,
         // 조회수는 관리자 전용이라 다른 등급의 요청은 무시한다(필터로 값을 유추하지 못하게).
         minViews: ctx.role === UserRole.ADMIN && minViews ? Number(minViews) || undefined : undefined,
         maxViews: ctx.role === UserRole.ADMIN && maxViews && Number.isFinite(Number(maxViews)) ? Number(maxViews) : undefined,
@@ -89,7 +94,10 @@ export class RecommendationController {
     const isStaff = ctx.role === UserRole.ADMIN || ctx.role === UserRole.CONSULTANT;
     const isAdmin = ctx.role === UserRole.ADMIN;
     const items = isStaff
-      ? result.items.map((item) => (isAdmin ? item : stripResaleMatchFields(item)))
+      ? result.items.map((item) =>
+          // 낙찰 물건의 입찰자 수는 관리자 응답에만 붙인다.
+          isAdmin ? Object.assign(item, { bidderCount: item.salePrice ? parseBidderCount(item.bidInfo) : null }) : stripResaleMatchFields(item),
+        )
       : result.items.map((item) => stripResaleMatchFields(stripStaffOnlyAuctionFields(item)));
 
     return {

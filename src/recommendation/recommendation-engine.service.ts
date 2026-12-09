@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
-import { In, Repository } from "typeorm";
+import { In, Repository, MoreThan } from "typeorm";
+import { parseBidderCount } from "./bidder-count.util";
 import { Auction } from "../auctions/auction.entity";
 import { AuctionStatus } from "../common/constants";
 import { UsersService } from "../users/users.service";
@@ -78,6 +79,9 @@ export interface RecommendationFilters {
   /** 조회수 범위(관리자 전용). */
   minViews?: number;
   maxViews?: number;
+  /** 낙찰 사례 분석용 입찰자 수 범위(관리자 전용). 지정하면 낙찰 물건만 보고 투자금·진행상태 조건은 적용하지 않는다. */
+  minBidders?: number;
+  maxBidders?: number;
   /** "N개년 실거래 개수" 필터(사용자 요청, 2026-08-10) — 예: 1개년+10
    * 이면 올해 실거래 건수가 10건 이상인 물건만. tradingYears는 1~3,
    * 항상 올해를 포함해 직전 연도까지 합산한다. 하나만 있으면 무시. */
@@ -221,7 +225,9 @@ export class RecommendationEngineService {
         ? [...new Set([...favoriteIds, ...(filters?.loanIds ?? [])])].filter((id) => UUID_RE.test(id))
         : null;
     // 거르고 정렬하는 데 필요 없는 큰 글 컬럼은 빼고 읽는다(화면에 보낼 페이지의 물건만 아래에서 전체를 다시 읽는다).
+    const bidderMode = !searchQuery && !favoritesOnly && (filters?.minBidders != null || filters?.maxBidders != null);
     const skip = new Set(["education", "priceDetail", "tradingDetail", "bidInfo"]);
+    if (bidderMode) skip.delete("bidInfo");
     if (!filters?.rightsKeywords?.length) {
       skip.add("tenantDetail");
       skip.add("buildingRegistry");
@@ -233,7 +239,7 @@ export class RecommendationEngineService {
     const cities = !searchQuery && !favoritesOnly && filters?.city?.length ? filters.city : null;
     const auctions = await this.auctionRepo.find({
       select,
-      where: { status: AuctionStatus.APPROVED, ...(onlyIds ? { id: In(onlyIds) } : {}), ...(cities ? { city: In(cities) } : {}) },
+      where: { status: AuctionStatus.APPROVED, ...(onlyIds ? { id: In(onlyIds) } : {}), ...(cities ? { city: In(cities) } : {}), ...(bidderMode ? { salePrice: MoreThan(0) } : {}) },
       order: { createdAt: "DESC" },
     });
 
@@ -329,14 +335,14 @@ export class RecommendationEngineService {
         // 전체 DB에서 찾는다 — "필터에 걸려 안 보인다"는 혼란을 없애기 위함
         // (사용자 요청, 2026-08-01).
         (row) => {
-          if (searchQuery) return true;
+          if (searchQuery || bidderMode) return true;
           return favoritesOnly
             ? favoriteIds!.has(row.item.id)
             : row.item.minPrice > 0 && row.policy && row.requiredEquity <= criteria.investableWon;
         },
       )
       .filter((row) => {
-        if (searchQuery || favoritesOnly) return true;
+        if (searchQuery || favoritesOnly || bidderMode) return true;
         if (criteria.targetReturnWon == null) return true;
         return row.estimatedProfit != null && row.estimatedProfit >= criteria.targetReturnWon;
       })
@@ -368,7 +374,14 @@ export class RecommendationEngineService {
           return false;
         }
         if (favoriteIds && !favoriteIds.has(row.item.id)) return false;
+        if (bidderMode) {
+          const bidders = parseBidderCount(row.item.bidInfo);
+          if (bidders == null) return false;
+          if (filters?.minBidders != null && bidders < filters.minBidders) return false;
+          if (filters?.maxBidders != null && bidders > filters.maxBidders) return false;
+        }
         if (
+          !bidderMode &&
           filters?.progressStatus &&
           !matchesProgressStatus(row.item.bidDate, filters.progressStatus, row.item.caseState)
         ) {
