@@ -14,10 +14,12 @@ from __future__ import annotations
 import asyncio
 import os
 import random
+import time
 
 import httpx
 
 from crawl_abort import check_stop
+from exceptions import SessionExpiredError
 from http_client import fetch_detail, fetch_env_bldg, fetch_env_view_data, login, make_client
 from item_validation import validate_crawl_item_reason
 from naver_httpx import extract_naver_prices_httpx
@@ -184,6 +186,35 @@ FULL_HTTPX_CONCURRENCY = int(os.environ.get("CRAWL_CONCURRENCY", "5"))
 # 정상 완료됐지만 네이버 데이터는 못 채웠다는 걸 실행 로그에서 바로
 # 알 수 있어야 한다는 요청(2026-07-20). DB에는 저장되지만 로그 화면
 # 에서는 완전히 안 보이던 문제.
+class _SessionKeeper:
+    """탱크 로그인은 약 30분이면 만료된다 — 긴 작업 중 401이 나면 다시 로그인한다.
+
+    동시에 여러 물건이 401을 받아도 로그인은 한 번만 한다. 방금 로그인했는데 또 401이면(계정·차단 문제)
+    MIN_INTERVAL 안에서는 다시 시도하지 않아 로그인 요청이 반복되지 않는다."""
+
+    MIN_INTERVAL = 60.0
+
+    def __init__(self) -> None:
+        self.generation = 0
+        self._lock = asyncio.Lock()
+        self._last_attempt = float("-inf")
+
+    async def renew(self, client: httpx.AsyncClient, seen_generation: int) -> bool:
+        """seen_generation 이후 새 세션이 생겼으면 True(다시 시도할 만함)."""
+        async with self._lock:
+            if self.generation != seen_generation:
+                return True
+            if time.monotonic() - self._last_attempt < self.MIN_INTERVAL:
+                return False
+            self._last_attempt = time.monotonic()
+            try:
+                await login(client)
+            except Exception:
+                return False
+            self.generation += 1
+            return True
+
+
 _NAVER_MISS_PHRASES = (
     "단지ID 없음",
     "면적 파싱 실패",
@@ -233,6 +264,7 @@ async def _run_full_httpx_with_state(
     무관) — 최종 저장 결과는 순서와 무관하게 전부 반영된다."""
     total = len(tids)
     semaphore = asyncio.Semaphore(FULL_HTTPX_CONCURRENCY)
+    session = _SessionKeeper()
 
     async def process_one(client: httpx.AsyncClient, tid: str) -> None:
         async with semaphore:
@@ -247,7 +279,13 @@ async def _run_full_httpx_with_state(
             # 작업에서 물건당 20~40초 소요, 2026-07-20). 재시도 없이 실패
             # 시 즉시 다음 물건으로 넘어가는 원래 동작으로 되돌린다.
             try:
-                item = await crawl_one_item_full_httpx(client, tid)
+                generation = session.generation
+                try:
+                    item = await crawl_one_item_full_httpx(client, tid)
+                except SessionExpiredError:
+                    if not await session.renew(client, generation):
+                        raise
+                    item = await crawl_one_item_full_httpx(client, tid)
             except Exception as exc:
                 detail = str(exc) or type(exc).__name__
                 with state.lock:
