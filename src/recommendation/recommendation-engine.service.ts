@@ -75,6 +75,9 @@ export interface RecommendationFilters {
   /** 전용면적(㎡) 범위 필터. */
   minArea?: number;
   maxArea?: number;
+  /** 조회수 범위(관리자 전용). */
+  minViews?: number;
+  maxViews?: number;
   /** "N개년 실거래 개수" 필터(사용자 요청, 2026-08-10) — 예: 1개년+10
    * 이면 올해 실거래 건수가 10건 이상인 물건만. tradingYears는 1~3,
    * 항상 올해를 포함해 직전 연도까지 합산한다. 하나만 있으면 무시. */
@@ -378,6 +381,8 @@ export class RecommendationEngineService {
         ) {
           return false;
         }
+        if (filters?.minViews != null && (row.item.views ?? 0) < filters.minViews) return false;
+        if (filters?.maxViews != null && (row.item.views ?? 0) > filters.maxViews) return false;
         if (filters?.minArea != null || filters?.maxArea != null) {
           const areaNum = Number.parseFloat(String(row.item.area ?? "").match(/[\d.]+/)?.[0] ?? "");
           if (!Number.isFinite(areaNum)) return false;

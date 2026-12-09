@@ -47,6 +47,8 @@ export class RecommendationController {
     @Query("rightsScope") rightsScope?: string,
     @Query("rightsOpposable") rightsOpposable?: string,
     @Query("loanIds") loanIds?: string,
+    @Query("minViews") minViews?: string,
+    @Query("maxViews") maxViews?: string,
   ) {
     const ctx = getAuthContext(headers);
     requireSearchAccess(ctx);
@@ -66,6 +68,9 @@ export class RecommendationController {
         maxFailureRate: maxFailureRate || undefined,
         favoritesOnly: favoritesOnly === "true",
         loanIds: parseMultiValue(loanIds)?.slice(0, 200),
+        // 조회수는 관리자 전용이라 다른 등급의 요청은 무시한다(필터로 값을 유추하지 못하게).
+        minViews: ctx.role === UserRole.ADMIN && minViews ? Number(minViews) || undefined : undefined,
+        maxViews: ctx.role === UserRole.ADMIN && maxViews && Number.isFinite(Number(maxViews)) ? Number(maxViews) : undefined,
         progressStatus: VALID_PROGRESS_STATUS.has(progressStatus ?? "")
           ? (progressStatus as ProgressStatus)
           : undefined,
