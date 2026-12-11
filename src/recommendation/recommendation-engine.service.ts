@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { In, Repository, MoreThan } from "typeorm";
+import { matchesCaseQuery, parseCaseQuery } from "./case-number.util";
 import { parseBidderCount } from "./bidder-count.util";
 import { Auction } from "../auctions/auction.entity";
 import { AuctionStatus } from "../common/constants";
@@ -218,6 +219,7 @@ export class RecommendationEngineService {
     const favoriteIds =
       favoritesOnly ? new Set(await this.favoritesService.listAuctionIds(username)) : null;
     const searchQuery = filters?.search?.trim().toLowerCase() || "";
+    const caseQuery = parseCaseQuery(searchQuery);
 
     // 관심물건 모드는 필요한 물건만 읽는다(전체 1만7천여 건을 읽어 거르면 몇십 MB). 검색어가 있으면 전체에서 찾는다.
     const onlyIds =
@@ -349,6 +351,7 @@ export class RecommendationEngineService {
       .filter((row) => {
         // 검색어가 있으면 주소/사건번호 매칭 여부만 본다(다른 필터는 무시).
         if (searchQuery) {
+          if (caseQuery) return matchesCaseQuery(row.item.auctionNo ?? "", caseQuery);
           return (
             row.item.address?.toLowerCase().includes(searchQuery) ||
             row.item.auctionNo?.toLowerCase().includes(searchQuery)
@@ -435,7 +438,7 @@ export class RecommendationEngineService {
       // 2025타경689가 가장 먼저 떠야하는데 2025타경6890, 2025타경2689
       // 같은게 앞에 나와 찾기 힘들다"). 예산 조건 등은 검색어가 있을 때
       // 이미 위 filter 단계에서 건너뛰므로, 여기서도 검색 관련성이 우선.
-      if (searchQuery) {
+      if (searchQuery && !caseQuery) {
         const scoreDiff =
           this.searchRelevanceScore(a.item, searchQuery) - this.searchRelevanceScore(b.item, searchQuery);
         if (scoreDiff !== 0) return scoreDiff;
