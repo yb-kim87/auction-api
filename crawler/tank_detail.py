@@ -1848,10 +1848,14 @@ def parse_bid_info_from_detail(detail: dict | None) -> str:
 
     lines: list[str] = []
     last_sale_idx: int | None = None
+    # 탱크 histInfo의 seq는 행 순번이라 그대로 "N차"로 쓰면 첫 줄이 비고 매각결정기일 등에도 번호가 붙는다.
+    # 탱크 화면처럼 기일(유찰·진행·매각)에만 1부터 차수를 매기고, 같은 날 진행 뒤의 매각은 같은 차수로 둔다.
+    round_no = 0
+    last_round_date = ""
+    last_round_sta: int | None = None
     for item in items:
         if not isinstance(item, dict):
             continue
-        seq = _pick_str(item, "seq")
         date = _pick_str(item, "bid_dt", "bidDt", "bid_dtm", "bidDtm", "date")
         sta = item.get("sta")
         try:
@@ -1859,6 +1863,12 @@ def parse_bid_info_from_detail(detail: dict | None) -> str:
         except (TypeError, ValueError):
             sta_int = None
         state_label = _BID_HIST_STATE_LABELS.get(sta_int, "") if sta_int is not None else ""
+        seq = ""
+        if sta_int in (1111, 1110, 1210):
+            if not (sta_int == 1210 and last_round_sta == 1110 and date == last_round_date):
+                round_no += 1
+            seq = str(round_no)
+            last_round_date, last_round_sta = date, sta_int
 
         amount = _fmt_bid_amount(item.get("amt"))
         extras: list[str] = []
